@@ -2,6 +2,9 @@
 
 Clickable prototype of the Leaside pilot member app described in *Evolved Life Co. — Leaside Pilot and App Plan* (slide 9, step 02 "Review a prototype").
 
+**Live site:** https://ryanevolved1.github.io/elc-member-app/ (GitHub Pages; pushing to `main` updates it in about a minute).
+Invitation link: https://ryanevolved1.github.io/elc-member-app/#/join/LEASIDE
+
 ## Run it
 
 No install or build. Either:
