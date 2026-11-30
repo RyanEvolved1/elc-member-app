@@ -296,7 +296,7 @@ const Store = (() => {
     if (targetId !== actor.id) notify(targetId, `A host removed your RSVP for ${e.title} on ${fmtShort(e.start)}.`, eventId);
     const promoted = wasConfirmed ? promote(eventId) : [];
     commit();
-    return promoted;
+    return promoted.map((p) => user(p.userId).name);
   }
 
   function setAttendance(regId, attended) {
@@ -452,6 +452,10 @@ const Store = (() => {
   load();
 
   return {
+    MODE: 'demo',
+    configured: true,
+    ready: true,
+    recovery: false,
     INVITE_CODE,
     get state() { return state; },
     subscribe: (f) => listeners.add(f),

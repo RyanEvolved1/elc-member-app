@@ -76,9 +76,18 @@
     try { if (location.hash !== h) { location.hash = h; return; } } catch (e) { /* hash not writable */ }
     render();
   };
-  function attempt(fn) {
-    try { return fn(); } catch (err) { toast(err.message); return undefined; }
+  // Runs an action that may be sync (prototype) or async (live), showing errors as a toast.
+  let busy = false;
+  async function attempt(fn) {
+    if (busy) return undefined;
+    busy = true;
+    document.body.classList.add('busy');
+    try { return await fn(); } catch (err) { toast(err.message); return undefined; } finally {
+      busy = false;
+      document.body.classList.remove('busy');
+    }
   }
+  const LIVE = Store.MODE === 'live';
 
   // UI-only state (not saved)
   const ui = {
@@ -86,8 +95,9 @@
     selectedDay: null,
     calMonth: (() => { const d = new Date(); d.setDate(1); return d; })(),
     authMode: 'create',
-    rsvpDone: null,
     inquirySent: false,
+    joinCode: null,
+    authNote: '',
   };
 
   // ---------- routing ----------
@@ -103,9 +113,16 @@
     const [r, a, b] = parts();
     if (routeChanged && r !== 'realtor') ui.inquirySent = false;
 
+    if (r === 'join' && a) ui.joinCode = a;
     let html;
-    if (!me) {
-      html = viewWelcome(r === 'join' ? a : null);
+    if (!Store.configured) {
+      html = viewNotConfigured();
+    } else if (!Store.ready) {
+      html = `<div class="center-screen"><p class="muted">Loading…</p></div>`;
+    } else if (Store.recovery) {
+      html = viewSetPassword();
+    } else if (!me) {
+      html = viewWelcome(r === 'join' ? a : ui.joinCode);
     } else if (r === 'join' || r === 'signin' || !r) {
       go('#/events');
       return;
@@ -189,14 +206,15 @@
   }
 
   function protoFab(signedOut) {
+    if (LIVE) return '';
     return `<button class="proto-fab ${signedOut ? 'no-tabs' : ''}" data-act="proto">PROTOTYPE ▸</button>`;
   }
 
   // ---------- welcome / invitation ----------
   function viewWelcome(code) {
-    const invite = (code || Store.INVITE_CODE).toUpperCase();
+    const invite = (code || Store.INVITE_CODE || '').toUpperCase();
     const mode = ui.authMode;
-    const demo = [Store.user('u_alex'), Store.user('u_host')];
+    const demo = LIVE ? [] : [Store.user('u_alex'), Store.user('u_host')].filter(Boolean);
     return `
       <div class="welcome">
         <div class="welcome-hero" role="img" aria-label="The Evolved Life Co. storefront at 225 McRae Drive"></div>
@@ -217,17 +235,22 @@
             <label class="field"><span>Your name</span><input class="input" id="c-name" data-persist name="name" autocomplete="name" required></label>
             <label class="field"><span>Email</span><input class="input" id="c-email" data-persist name="email" type="email" autocomplete="email" required></label>
             <label class="field"><span>Invitation code</span><input class="input" id="c-code" data-persist name="code" value="${esc(invite)}" placeholder="From your link or the storefront QR code" style="text-transform:uppercase"></label>
+            ${LIVE ? '<label class="field"><span>Password</span><input class="input" id="c-pass" name="password" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required></label>' : ''}
             <label class="check"><input type="checkbox" name="agree" id="c-agree" data-persist> <span>I’ll follow the community guidelines: be kind, keep event chats about the event, and no selling.</span></label>
             <p class="form-error" id="c-err"></p>
             <button class="btn block">Join the club</button>
           </form>` : `
           <form data-form="signin" class="stack" novalidate>
             <label class="field"><span>Email</span><input class="input" id="s-email" data-persist name="email" type="email" autocomplete="email" required></label>
-            <p class="small muted">In the beta we’ll email you a secure one-time sign-in link. In this prototype you’re signed in straight away.</p>
+            ${LIVE ? `<label class="field"><span>Password</span><input class="input" id="s-pass" name="password" type="password" autocomplete="current-password" required></label>
+            <button type="button" class="btn ghost sm" data-act="forgot" style="align-self:flex-start;padding:0">Forgot your password?</button>`
+              : '<p class="small muted">In the beta we’ll email you a secure one-time sign-in link. In this prototype you’re signed in straight away.</p>'}
             <p class="form-error" id="s-err"></p>
             <button class="btn block">Sign in</button>
           </form>`}
+          ${ui.authNote ? `<div class="notice sage" style="margin-top:14px">${esc(ui.authNote)}</div>` : ''}
 
+          ${LIVE ? `<p class="small muted section">Leaside pilot, private beta. Be kind in event chats, and please report anything that doesn’t feel right.</p>` : `
           <div class="section">
             <p class="eyebrow" style="margin-bottom:8px">Prototype shortcuts</p>
             <div class="demo-accounts">
@@ -235,7 +258,7 @@
             </div>
             ${!invite ? `<p class="small muted" style="margin-top:12px">Try the invitation link: <a href="#/join/${Store.INVITE_CODE}">#/join/${Store.INVITE_CODE}</a></p>` : ''}
             <p class="small muted" style="margin-top:12px">Prototype for testing. The people, events and messages are samples, and anything you enter stays in this browser. Nothing is emailed or sent to anyone.</p>
-          </div>
+          </div>`}
         </div>
       </div>`;
   }
@@ -605,7 +628,7 @@
         <div class="card empty" style="max-width:560px">
           ${icon('checkCircle', 40)}
           <h2 style="margin:10px 0 6px">Request saved</h2>
-          <p>In this prototype the request is only saved in your browser, where a host can see it on the Host dashboard. Nothing is sent to an agent.</p>
+          <p>${LIVE ? 'A pilot host will pass it to an Evolved Realty agent, who will follow up the way you asked. Your club membership doesn’t change.' : 'In this prototype the request is only saved in your browser, where a host can see it on the Host dashboard. Nothing is sent to an agent.'}</p>
           <a class="btn" style="margin-top:16px" href="#/events">Back to events</a>
         </div>`;
     }
@@ -628,7 +651,7 @@
           </div>
           <label class="field"><span>Anything helpful to know? <span class="muted">(optional)</span></span><textarea class="input" id="i-notes" data-persist name="notes" maxlength="500"></textarea></label>
           <label class="check"><input type="checkbox" name="consent" id="i-consent" data-persist> <span>I agree that Evolved Realty may use these details to contact me about this request.</span></label>
-          <p class="small muted">Prototype: this form doesn’t send anything. Use sample details rather than your real phone number.</p>
+          ${LIVE ? '<p class="small muted">Only pilot hosts see this request.</p>' : '<p class="small muted">Prototype: this form doesn’t send anything. Use sample details rather than your real phone number.</p>'}
           <div><button class="btn">Send request</button></div>
         </form>
       </div>`;
@@ -798,6 +821,26 @@
   }
 
   const viewNoAccess = () => `<div class="empty card flat"><h3>Hosts only</h3><p>This area is for event hosts.</p><a class="btn" style="margin-top:14px" href="#/events">Back to events</a></div>`;
+  const viewNotConfigured = () => `
+    <div class="center-screen">
+      <div class="card" style="max-width:480px">
+        <p class="eyebrow">Evolved Life Co.</p>
+        <h2 style="margin:6px 0 8px">The live app isn’t connected yet</h2>
+        <p class="muted">Add the Supabase project address and public key to <code>js/config.js</code> (see <code>SETUP.md</code>). Until then you can try the offline prototype.</p>
+        <a class="btn" style="margin-top:16px" href="prototype/">Open the prototype</a>
+      </div>
+    </div>`;
+
+  const viewSetPassword = () => `
+    <div class="center-screen">
+      <form class="card stack" data-form="set-password" style="max-width:420px;width:100%">
+        <p class="eyebrow">Evolved Life Co.</p>
+        <h2>Choose a new password</h2>
+        <label class="field"><span>New password</span><input class="input" type="password" name="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required></label>
+        <button class="btn block">Save password</button>
+      </form>
+    </div>`;
+
   const viewNotFound = () => `<div class="empty card flat"><h3>Page not found</h3><p>That page doesn’t exist or the event was removed.</p><a class="btn" style="margin-top:14px" href="#/events">Back to events</a></div>`;
 
   // ---------- .ics ----------
@@ -852,14 +895,20 @@
       toast(`Now viewing as ${u.name}`);
       if (u.role !== 'host' && location.hash.startsWith('#/host')) go('#/events');
     },
-    signout: () => { closeModal(); Store.signOut(); ui.authMode = 'signin'; go('#/'); },
+    signout: async () => { closeModal(); ui.authMode = 'signin'; ui.authNote = ''; await Store.signOut(); go('#/'); },
     reset: () => { closeModal(); Store.reset(); ui.selectedDay = null; ui.filter = 'all'; toast('Demo data reset'); },
+    forgot: () => attempt(async () => {
+      const email = document.getElementById('s-email')?.value || '';
+      await Store.sendPasswordReset(email);
+      ui.authNote = 'If that email has an account, a reset link is on its way. Open it on this device.';
+      render();
+    }),
     filter: (el) => { ui.filter = el.dataset.v; render(); },
     'pick-day': (el) => { ui.selectedDay = ui.selectedDay === el.dataset.day ? null : el.dataset.day; render(); },
     'clear-day': () => { ui.selectedDay = null; render(); },
     cal: (el) => { ui.calMonth = new Date(ui.calMonth.getFullYear(), ui.calMonth.getMonth() + Number(el.dataset.d), 1); render(); },
-    rsvp: (el) => attempt(() => {
-      const status = Store.register(el.dataset.id);
+    rsvp: (el) => attempt(async () => {
+      const status = await Store.register(el.dataset.id);
       toast(status === 'confirmed' ? 'You’re going! The event chat is now open.' : `You’re #${Store.waitlistPosition(el.dataset.id)} on the waitlist`);
     }),
     'cancel-rsvp': (el) => {
@@ -868,30 +917,30 @@
       confirmModal(r.status === 'waitlist' ? 'Leave the waitlist?' : 'Cancel your RSVP?',
         r.status === 'waitlist' ? 'You’ll lose your place in line.' : 'Your spot goes to the next person on the waitlist, and you’ll lose access to the event chat.',
         r.status === 'waitlist' ? 'Leave waitlist' : 'Cancel RSVP',
-        () => attempt(() => {
-          const promoted = Store.cancelRegistration(e.id);
-          toast(promoted.length ? `Cancelled. ${Store.user(promoted[0].userId).name} got your spot.` : 'Cancelled');
+        () => attempt(async () => {
+          const promoted = await Store.cancelRegistration(e.id);
+          toast(promoted.length ? `Cancelled. ${promoted[0]} got your spot.` : 'Cancelled');
         }));
     },
     'remove-reg': (el) => {
       const u = Store.user(el.dataset.user);
       confirmModal(`Remove ${u.name}?`, 'They’ll be notified. If they were confirmed, the next person on the waitlist is promoted.', 'Remove',
-        () => attempt(() => {
-          const promoted = Store.cancelRegistration(el.dataset.event, el.dataset.user);
-          toast(promoted.length ? `Removed. ${Store.user(promoted[0].userId).name} promoted from the waitlist.` : 'Removed');
+        () => attempt(async () => {
+          const promoted = await Store.cancelRegistration(el.dataset.event, el.dataset.user);
+          toast(promoted.length ? `Removed. ${promoted[0]} promoted from the waitlist.` : 'Removed');
         }));
     },
-    attend: (el) => attempt(() => Store.setAttendance(el.dataset.id, el.dataset.v === '1')),
+    attend: (el) => attempt(async () => Store.setAttendance(el.dataset.id, el.dataset.v === '1')),
     'cancel-event': (el) => {
       openModal(`
         <form data-form="cancel-event" data-id="${el.dataset.id}" class="stack">
           <h2>Cancel this event?</h2>
-          <p class="small muted">Everyone confirmed or waitlisted will be notified. This can’t be undone in the prototype.</p>
+          <p class="small muted">Everyone confirmed or waitlisted will be notified. This can’t be undone.</p>
           <label class="field"><span>Reason (shared with members)</span><input class="input" name="reason" placeholder="e.g. Freezing rain. See you next Saturday!"></label>
           <div class="row"><button class="btn danger">Cancel event</button><button type="button" class="btn ghost" data-act="close-modal">Keep it</button></div>
         </form>`);
     },
-    'hide-msg': (el) => attempt(() => { Store.setMessageHidden(el.dataset.id, el.dataset.v === '1'); toast(el.dataset.v === '1' ? 'Message hidden from members' : 'Message visible again'); }),
+    'hide-msg': (el) => attempt(async () => { await Store.setMessageHidden(el.dataset.id, el.dataset.v === '1'); toast(el.dataset.v === '1' ? 'Message hidden from members' : 'Message visible again'); }),
     'report-msg': (el) => {
       openModal(`
         <form data-form="report" data-id="${el.dataset.id}" class="stack">
@@ -901,7 +950,7 @@
           <div class="row"><button class="btn">Send report</button><button type="button" class="btn ghost" data-act="close-modal">Cancel</button></div>
         </form>`);
     },
-    resolve: (el) => attempt(() => { Store.resolveReport(el.dataset.id, el.dataset.v); toast(el.dataset.v === 'hidden' ? 'Message hidden and report closed' : 'Report closed, message kept'); }),
+    resolve: (el) => attempt(async () => { await Store.resolveReport(el.dataset.id, el.dataset.v); toast(el.dataset.v === 'hidden' ? 'Message hidden and report closed' : 'Report closed, message kept'); }),
     ics: (el) => downloadIcs(Store.event(el.dataset.id)),
     'copy-invite': () => {
       const input = document.getElementById('invite-url');
@@ -929,18 +978,40 @@
   });
 
   const forms = {
-    create(f, data) {
+    async create(f, data) {
       const err = f.querySelector('#c-err');
       if (!data.get('agree')) { err.textContent = 'Please agree to the community guidelines to join.'; return; }
+      if (busy) return;
+      busy = true;
+      err.textContent = '';
       try {
-        const u = Store.createAccount({ name: data.get('name'), email: data.get('email'), code: data.get('code') });
-        go('#/events');
-        toast(`Welcome to the club, ${u.name.split(' ')[0]}!`);
-      } catch (e) { err.textContent = e.message; }
+        const res = await Store.createAccount({ name: data.get('name'), email: data.get('email'), password: data.get('password'), code: data.get('code') });
+        if (res && res.needsConfirmation) {
+          ui.authMode = 'signin';
+          ui.authNote = 'Almost there. We emailed you a link to confirm your address. Open it, then sign in here.';
+          render();
+        } else {
+          go('#/events');
+          toast(`Welcome to the club, ${String(data.get('name')).trim().split(' ')[0]}!`);
+        }
+      } catch (e) { err.textContent = e.message; } finally { busy = false; }
     },
-    signin(f, data) {
-      try { const u = Store.signInWithEmail(data.get('email')); go('#/events'); toast(`Welcome back, ${u.name.split(' ')[0]}`); }
-      catch (e) { f.querySelector('#s-err').textContent = e.message; }
+    async signin(f, data) {
+      const err = f.querySelector('#s-err');
+      if (busy) return;
+      busy = true;
+      err.textContent = '';
+      try {
+        if (LIVE) await Store.signInWithPassword(data.get('email'), data.get('password'));
+        else Store.signInWithEmail(data.get('email'));
+        ui.authNote = '';
+        go('#/events');
+        const u = Store.me();
+        if (u) toast(`Welcome back, ${u.name.split(' ')[0]}`);
+      } catch (e) { err.textContent = e.message; } finally { busy = false; }
+    },
+    'set-password'(f, data) {
+      attempt(async () => { await Store.setNewPassword(data.get('password')); toast('Password updated'); go('#/events'); });
     },
     chat(f, data) {
       const ta = f.querySelector('textarea');
@@ -950,29 +1021,35 @@
       ta.value = '';
       const box = document.getElementById('as-update');
       if (box) box.checked = false;
-      attempt(() => Store.postMessage(f.dataset.id, text, asUpdate));
+      attempt(async () => {
+        try { await Store.postMessage(f.dataset.id, text, asUpdate); } catch (e) {
+          const t = document.getElementById('chat-input');
+          if (t && !t.value) t.value = text; // give the text back if sending failed
+          throw e;
+        }
+      });
       document.getElementById('chat-input')?.focus();
     },
     profile(f, data) {
-      attempt(() => {
-        Store.updateProfile({ name: data.get('name'), prefs: { email: !!data.get('email'), reminders: !!data.get('reminders'), sms: !!data.get('sms'), chatDigest: !!data.get('chatDigest') } });
+      attempt(async () => {
+        await Store.updateProfile({ name: data.get('name'), prefs: { email: !!data.get('email'), reminders: !!data.get('reminders'), sms: !!data.get('sms'), chatDigest: !!data.get('chatDigest') } });
         toast('Saved');
       });
     },
     realtor(f, data) {
-      attempt(() => {
-        Store.submitInquiry({ interest: data.get('interest'), timeline: data.get('timeline'), contactMethod: data.get('contactMethod'), contact: data.get('contact'), notes: data.get('notes'), consent: !!data.get('consent') });
+      attempt(async () => {
+        await Store.submitInquiry({ interest: data.get('interest'), timeline: data.get('timeline'), contactMethod: data.get('contactMethod'), contact: data.get('contact'), notes: data.get('notes'), consent: !!data.get('consent') });
         ui.inquirySent = true;
         render();
       });
     },
     inquiry(f, data) {
-      attempt(() => { Store.updateInquiry(f.dataset.id, { owner: data.get('owner'), status: data.get('status'), nextAction: data.get('nextAction') }); toast('Request updated'); });
+      attempt(async () => { await Store.updateInquiry(f.dataset.id, { owner: data.get('owner'), status: data.get('status'), nextAction: data.get('nextAction') }); toast('Request updated'); });
     },
     event(f, data) {
-      attempt(() => {
+      attempt(async () => {
         const isNew = !f.dataset.id;
-        const e = Store.saveEvent({
+        const e = await Store.saveEvent({
           id: f.dataset.id || null, title: data.get('title'), type: data.get('type'), start: data.get('start'),
           durationMin: data.get('durationMin'), capacity: data.get('capacity'), location: data.get('location'),
           address: data.get('address'), description: data.get('description'),
@@ -983,11 +1060,11 @@
     },
     'cancel-event'(f, data) {
       closeModal();
-      attempt(() => { Store.cancelEvent(f.dataset.id, data.get('reason').trim()); toast('Event cancelled and members notified'); });
+      attempt(async () => { await Store.cancelEvent(f.dataset.id, data.get('reason').trim()); toast('Event cancelled and members notified'); });
     },
     report(f, data) {
       closeModal();
-      attempt(() => { Store.reportMessage(f.dataset.id, data.get('reason')); toast('Thanks. A host will take a look.'); });
+      attempt(async () => { await Store.reportMessage(f.dataset.id, data.get('reason')); toast('Thanks. A host will take a look.'); });
     },
   };
 

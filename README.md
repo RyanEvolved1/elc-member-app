@@ -1,49 +1,57 @@
-# Evolved Life Co. — Member App (Prototype)
+# Evolved Life Co. — Member App
 
-Clickable prototype of the Leaside pilot member app described in *Evolved Life Co. — Leaside Pilot and App Plan* (slide 9, step 02 "Review a prototype").
+Member app for the Leaside pilot described in *Evolved Life Co. — Leaside Pilot and App Plan* (slides 9–11).
 
-**Live site:** https://ryanevolved1.github.io/elc-member-app/ (GitHub Pages; pushing to `main` updates it in about a minute).
-Invitation link: https://ryanevolved1.github.io/elc-member-app/#/join/LEASIDE
+| | Address | Data |
+|---|---|---|
+| **Live app** (private beta) | https://ryanevolved1.github.io/elc-member-app/ | Shared, real accounts (Supabase) |
+| **Prototype** (demo) | https://ryanevolved1.github.io/elc-member-app/prototype/ | Sample data, stays in each browser |
 
-## Run it
+Invitation link for testers: https://ryanevolved1.github.io/elc-member-app/#/join/LEASIDE
 
-No install or build. Either:
-
-- Double-click `index.html`, or
-- Serve the folder (better for phones on the same Wi-Fi), e.g. `npx serve .` and open the URL it prints.
-
-Invitation link: `index.html#/join/LEASIDE` (invitation code `LEASIDE`).
+First-time setup of the live app: see **[SETUP.md](SETUP.md)**.
 
 ## What's in it
 
 | Deck feature | Where |
 |---|---|
-| Invitation and sign-in | Welcome screen, `#/join/LEASIDE`, create account / sign in |
+| Invitation and sign-in | Welcome screen, `#/join/CODE`, create account / sign in / password reset |
 | Event calendar | Events: list by day, type filters, month calendar, capacity bars |
 | RSVP, cancel, waitlist | Event page. Full events offer the waitlist; cancelling promotes the next person automatically |
-| Private event chat | Event page → Event chat. Confirmed attendees and hosts only; members can report messages |
+| Private event chat | Event page → Event chat. Confirmed attendees and hosts only; live updates; members can report messages |
 | Host controls | Host tab: create/edit/cancel events, remove people, record attendance, review reports, post host updates |
 | Optional realtor inquiry + EVIA handoff | Profile → Talk to a Realtor; Host → Realtor requests (owner, status, next action) |
 | Pilot metrics | Host dashboard: members, RSVPs, waitlists, repeat-attendee rate |
 
-Also included: notifications, notification preferences, add-to-calendar (.ics), and community guidelines.
+Also: in-app notifications, notification preferences, add-to-calendar (.ics), community guidelines.
 
-## Demo tips
+## How it's built
 
-- The **PROTOTYPE** button switches between people (Alex = member, Jordan = host) and resets the demo data.
-- Open two tabs and set each to a different person. Chat messages and waitlist changes sync live between them.
-- Data is saved in the browser (localStorage), so each device has its own copy.
+No build step: plain HTML, CSS and JavaScript, hosted on GitHub Pages (pushing to `main` updates the site in about a minute).
 
-## Waitlist policy (agree on this before the beta)
+- `js/app.js`: all screens. It works with either data layer.
+- `js/store-supabase.js`: live data layer (`index.html`). Reads are kept current with Supabase Realtime.
+- `js/store.js`: offline prototype data layer (`prototype/index.html`).
+- `js/config.js`: Supabase project address and public key.
+- `supabase/schema.sql`: tables, security rules, waitlist logic. All rules are enforced in the database.
+
+## Tests
+
+```bash
+node tools/test-store.js                      # prototype logic
+PGLITE_DIR=<dir with @electric-sql/pglite> node tools/test-db.mjs   # database rules on real Postgres (PGlite)
+node tools/serve.js                           # local server at http://127.0.0.1:5173
+```
+
+## Waitlist policy
 
 1. First come, first served.
-2. The next person is confirmed automatically when a spot opens, and is notified.
+2. The next person is confirmed automatically when a spot opens, and is notified in the app.
 3. RSVPs and cancellations close when the event starts.
 4. Raising capacity promotes people from the waitlist; lowering it never bumps confirmed members.
 
-## Path to the private beta (step 03)
+## Not done yet
 
-- `js/store.js` is the only data layer. Swap localStorage for a real database (e.g. Supabase/Postgres) behind the same functions.
-- Every rule marked `SERVER RULE` (chat access, host-only actions, waitlist promotion) must move to the server or to row-level security.
-- Replace prototype sign-in with email magic links; generate a printable QR code for the invite link.
-- Real email/SMS delivery for notifications; set the record-retention periods (slide 11).
+- Notifications are in-app only; email/SMS delivery needs an email provider.
+- A printable QR code for the invitation link.
+- Record-retention periods (slide 11) and the EVIA integration (manual handoff for now).
