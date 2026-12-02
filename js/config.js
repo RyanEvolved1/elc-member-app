@@ -2,6 +2,6 @@
 // the public (anon) key only allows what the database rules in supabase/schema.sql allow.
 // Find them in Supabase: Project Settings -> API (or the "Connect" button).
 window.ELC_CONFIG = {
-  supabaseUrl: '',      // e.g. 'https://abcdefghijkl.supabase.co'
-  supabaseAnonKey: '',  // the "anon public" / publishable key, NOT the service_role / secret key
+  supabaseUrl: 'https://sozpyewyccaqqbzccysy.supabase.co',
+  supabaseAnonKey: 'sb_publishable_IMa6QObbzkjx_GQo79htfA_iF0hOpg-', // publishable key; NEVER put the secret key here
 };
