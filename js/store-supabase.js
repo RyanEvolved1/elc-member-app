@@ -109,6 +109,8 @@ const Store = (() => {
     if (!data.session) { ready = true; emit(); }
     // refresh when the tab comes back, in case realtime dropped while asleep
     document.addEventListener('visibilitychange', () => { if (!document.hidden && session) refresh(); });
+    // safety net: catch anything a dropped realtime connection missed
+    setInterval(() => { if (!document.hidden && session) refresh(); }, 30000);
   }
 
   // ---------- session ----------
