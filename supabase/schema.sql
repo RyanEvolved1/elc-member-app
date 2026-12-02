@@ -286,6 +286,14 @@ alter table public.reports enable row level security;
 alter table public.inquiries enable row level security;
 alter table public.notices enable row level security;
 
+-- explicit API access (works whether or not the project grants access to new tables automatically)
+grant usage on schema public to anon, authenticated;
+grant select on public.profiles, public.member_private, public.events, public.registrations,
+  public.messages, public.reports, public.inquiries, public.notices to authenticated;
+grant insert, update on public.events to authenticated;
+grant insert on public.messages, public.reports, public.inquiries to authenticated;
+grant execute on function public.is_host(), public.can_access_chat(uuid), public.fmt_day(timestamptz) to authenticated;
+
 -- column-level limits on what members can change
 revoke insert, update, delete on public.profiles, public.member_private, public.registrations, public.notices from anon, authenticated;
 grant update (name) on public.profiles to authenticated;

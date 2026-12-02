@@ -20,9 +20,10 @@ await db.exec(`
   create publication supabase_realtime;
   grant usage on schema public, auth to anon, authenticated;
   grant execute on function auth.uid() to anon, authenticated;
-  alter default privileges in schema public grant all on tables to anon, authenticated;
-  alter default privileges in schema public grant all on functions to anon, authenticated;
 `);
+// Like a Supabase project with "Grant API access to new tables automatically" turned off:
+// functions are not executable by default, so the schema must grant everything it needs.
+await db.exec(`alter default privileges in schema public revoke execute on functions from public;`);
 await db.exec(schema);
 
 let pass = 0, failCount = 0;
@@ -64,7 +65,9 @@ await t('anon can check a code but sees no data', async () => {
   assert.equal((await as(null, `select check_invite('LEASIDE') ok`))[0].ok, true);
   assert.equal((await as(null, `select check_invite('x') ok`))[0].ok, false);
   for (const tbl of ['events', 'profiles', 'registrations', 'messages', 'member_private', 'inquiries', 'notices', 'reports']) {
-    assert.equal((await as(null, `select * from ${tbl}`)).length, 0, tbl);
+    let rows = [];
+    try { rows = await as(null, `select * from ${tbl}`); } catch (e) { assert.match(e.message, /permission denied/); }
+    assert.equal(rows.length, 0, tbl);
   }
   await rejects(as(null, 'select register_for_event(id) from events limit 1'), /permission denied/);
 });
