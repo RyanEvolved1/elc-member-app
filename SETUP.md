@@ -51,6 +51,7 @@ update public.events set host_id = (select id from auth.users where email = 'you
   `update public.app_config set invite_code = 'NEWCODE';`
 - **Add another host:** run the step 5 query with their email.
 - **Remove someone:** Supabase → **Authentication → Users** → delete the user. Their RSVPs and messages are removed with them.
+- **Staying awake:** free Supabase projects pause after about a week without traffic. `.github/workflows/keep-alive.yml` pings the database every 2 days to prevent that (repo → **Actions** → "Keep Supabase awake" to run it by hand or switch it off). GitHub stops scheduled jobs in repos with no commits for 60 days; it emails you, and one click re-enables it. If the project ever does pause, **Restore project** in the dashboard brings it back with all data.
 - **Data:** every table is viewable in **Table Editor**. Export CSVs from there for the 90-day review.
 
 ## What's enforced by the database
